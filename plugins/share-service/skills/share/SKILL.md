@@ -7,14 +7,16 @@ description: >
   Supports listing previously published documents with /share list.
   Choose a sharing mode: public, anyone-with-the-link, password-protected, or owner-only.
   A document filed under a project can get a short project address, such as /comores/documents.
+  Also use to give a teammate edit rights on a shared document, or to get edit rights on one.
 license: UNCTAD-Internal
 allowed-tools: Read, Write, Edit, Bash(curl *), Bash(cat *), Bash(ls *)
 metadata:
-  version: "1.6.1"
-  version-date: "2026-10-12"
+  version: "1.7.0"
+  version-date: "2026-12-11"
   author: "UNCTAD Trade Facilitation Section"
   argument-hint: "[list | <file-path>]"
   changelog:
+    - "1.7.0 (2026-12-11): Editors. New section 'Editors — share edit rights'. An owner adds a teammate as an editor by publisher id (POST /api/documents/{id}/editors). The editor updates the document in place with their own token. Editors can read owner and password documents with their token. Editors cannot change share_mode or the password, PATCH, delete or manage editors. A share-service admin can add editors when the owner is not available. Do not send the management secret to a teammate. The 403 texts name the editor flow. The description names edit rights."
     - "1.6.1 (2026-10-12): Project pages list documents of any age. The 90-day rule applies only to the home page and to GET /api/documents. Age alone never makes a project page give 404. Label discipline: the project page check now finds the labels of old documents."
     - "1.6.0 (2026-10-12): Project addresses. New 'Project addresses' section. /{project}/{name} serves the document '{project}-{name}' filed under {project}. /{project}/ is a project page. It lists public documents and password documents (title and lock only). Label rules and label discipline: list the user's documents and reuse the label that exists. Ask the user when two labels exist for one country. Step 5 requires a label that gets an address. Step 7, the custom slug section and /share list show project_url when the response has it, else url. New PATCH example that sets 'project', and the 400 text for an invalid project. Sharing Modes table names the project page. Important Notes: scripts in a markdown document do not run, so publish interactive pages as html."
 ---
@@ -289,7 +291,7 @@ To replace the content of an already-published document **at the same URL** (ins
   password; the existing one keeps working.
 - Returns `200` with `{id, url, share_mode, visibility, created_at, updated_at}`, plus `project_url` when the document has a project address. The URL does not change. Only the content changes.
 - **Cannot combine `slug` with `short_code`** — doing so returns `400 cannot use slug with short_code`. Use `slug` to create a new document; use `short_code` to update an existing one.
-- Other errors: `401` if neither `secret` nor a publisher Bearer token is supplied, `403` if the caller doesn't own the document, `404` if `short_code` matches no document.
+- Other errors: `401` if neither `secret` nor a publisher Bearer token is supplied, `403` if the caller is not the owner and not an editor (see [Editors](#editors--share-edit-rights)), `404` if `short_code` matches no document.
 
 ### `/share list` — List your published documents
 
@@ -316,6 +318,78 @@ If no file path is given:
 4. Show the same confirmation summary as `/share <file-path>` (title, format, visibility, size, preview).
 5. Wait for confirmation before publishing.
 6. Publish using the same API call as above.
+
+## Editors — share edit rights
+
+An owner can give edit rights on one document to a teammate. The teammate uses
+their own publisher token. Do not send the management secret to a teammate.
+Add the teammate as an editor.
+
+| Who | Read `owner` and `password` documents | Update title and content | Change `share_mode` or password | `PATCH`, delete | Manage editors |
+|---|---|---|---|---|---|
+| Owner (publisher token or management secret) | yes | yes | yes | yes | yes |
+| Editor (own publisher token) | yes | yes | no | no | no |
+| Share-service admin | yes | no | yes (admin route) | no | yes (admin route) |
+
+An editor reads an `owner` or `password` document only with the Bearer token.
+A browser without the token gets `404` or the password prompt. To check an
+update, send the Bearer token:
+
+```bash
+curl -s https://share.eregistrations.dev/d/{id}/raw \
+  -H "Authorization: Bearer $(cat ~/.share-token)"
+```
+
+### Get edit rights on a document of a teammate
+
+Use this flow when an update in place gets `403` and the document is not the user's.
+
+1. Get the publisher id of the user:
+
+   ```bash
+   curl -s https://share.eregistrations.dev/api/me \
+     -H "Authorization: Bearer $(cat ~/.share-token)"
+   ```
+
+   The `id` field is the publisher id. It is not a secret.
+2. Tell the user to send this id to the owner of the document. If the owner is
+   not available, the user sends the id to a share-service admin.
+3. After the owner adds the id, update the document in place. Use the Bearer
+   token of the user. Do not send `share_mode` or `password`.
+   - A different `share_mode` gets `403`. Only the owner can change it.
+   - A `share_mode` equal to the current mode, with no password, is accepted.
+     It changes nothing.
+   - A `password` without `share_mode` gets `400`.
+
+### Add or remove an editor
+
+Only the owner can do this. Send the publisher token of the owner, or the header
+`X-Secret: sk_...`.
+
+```bash
+# Add an editor
+curl -s -X POST https://share.eregistrations.dev/api/documents/{id}/editors \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat ~/.share-token)" \
+  -d '{"publisher_id": "<id of the teammate>"}'
+# -> 200 {"id":"kenya-documents","editors":[{"publisher_id":"...","name":"...","added_by":"...","added_at":"..."}]}
+
+# List the editors
+curl -s https://share.eregistrations.dev/api/documents/{id}/editors \
+  -H "Authorization: Bearer $(cat ~/.share-token)"
+
+# Remove an editor
+curl -s -X DELETE https://share.eregistrations.dev/api/documents/{id}/editors/{publisher_id} \
+  -H "Authorization: Bearer $(cat ~/.share-token)"
+# -> 204
+```
+
+- `400`: the publisher id is unknown, or the id is the id of the owner.
+- `403`: the caller is not the owner. An editor cannot add or remove editors.
+- `404` on a remove: the publisher is not an editor of this document.
+
+A delete of the document also removes its editors. A new document at the same id
+starts with no editors.
 
 ## Deleting a document
 
@@ -476,6 +550,6 @@ curl -s -X POST https://share.eregistrations.dev/api/documents \
 - **401 on `GET /d/{id}`**: the document is password-protected and this request has not unlocked it. That is the reader's prompt, not an error in your call.
 - **404 on a document you just published**: you probably used `share_mode: "owner"`, which hides the document from everyone without a credential. Re-publish as `link` or `password` if someone else needs to read it.
 - **404 on `/{project}/{name}`**: the document's `project` is not exactly `{project}`, its ID is not `{project}-{name}`, or its mode is `owner`. Read the document with `GET /api/documents/{id}` and compare.
-- **403**: On an update-in-place, the caller doesn't own the document — use the correct `secret` or publisher token.
+- **403**: On an update-in-place, the caller is not the owner and not an editor. Use the correct `secret` or publisher token, or ask the owner to add the user as an editor (see [Editors](#editors--share-edit-rights)). An editor also gets `403` when it sends a different `share_mode` or a password.
 - **404**: On an update-in-place, `short_code` matches no existing document.
 - **409**: The requested slug is already in use (`URL already in use`) — choose a different slug.
