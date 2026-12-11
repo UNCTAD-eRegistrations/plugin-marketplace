@@ -15,9 +15,9 @@ metadata:
   version: "1.8.0"
   version-date: "2026-12-11"
   author: "UNCTAD Trade Facilitation Section"
-  argument-hint: "[list | <file-path>]"
+  argument-hint: "[list | <file-path> | <invite-url>]"
   changelog:
-    - "1.8.0 (2026-12-11): Edit invites. New sections 'Invite a teammate to edit (preferred)' and 'Accept an edit invite'. The owner makes an expiring, limited-use link (POST /api/documents/{id}/invites). The teammate accepts it with their own token (POST /api/invites/{code}/accept). No publisher id to send. The publisher-id flow stays as 'Get edit rights without an invite'. The description names invite links."
+    - "1.8.0 (2026-12-11): Edit invites. New sections 'Invite a teammate to edit (preferred)' and 'Accept an edit invite'. The owner makes an expiring, limited-use link (POST /api/documents/{id}/invites). The teammate accepts it with their own token (POST /api/invites/{code}/accept). No publisher id to send. The publisher-id flow stays as 'Get edit rights without an invite'. The description and /share argument name invite links. An admin can make invites."
     - "1.7.0 (2026-12-11): Editors. New section 'Editors — share edit rights'. An owner adds a teammate as an editor by publisher id (POST /api/documents/{id}/editors). The editor updates the document in place with their own token. Editors can read owner and password documents with their token. Editors cannot change share_mode or the password, PATCH, delete or manage editors. A share-service admin can add editors when the owner is not available. Do not send the management secret to a teammate. The 403 texts name the editor flow. The description names edit rights."
     - "1.6.1 (2026-10-12): Project pages list documents of any age. The 90-day rule applies only to the home page and to GET /api/documents. Age alone never makes a project page give 404. Label discipline: the project page check now finds the labels of old documents."
     - "1.6.0 (2026-10-12): Project addresses. New 'Project addresses' section. /{project}/{name} serves the document '{project}-{name}' filed under {project}. /{project}/ is a project page. It lists public documents and password documents (title and lock only). Label rules and label discipline: list the user's documents and reuse the label that exists. Ask the user when two labels exist for one country. Step 5 requires a label that gets an address. Step 7, the custom slug section and /share list show project_url when the response has it, else url. New PATCH example that sets 'project', and the 400 text for an invalid project. Sharing Modes table names the project page. Important Notes: scripts in a markdown document do not run, so publish interactive pages as html."
@@ -198,6 +198,9 @@ For other responses, build `<base>/d/{id}` from `id`.
 
 ## Commands
 
+If the argument is a link that contains `share.eregistrations.dev/invite/`, do not
+publish it. Go to [Accept an edit invite](#accept-an-edit-invite).
+
 ### `/share <file-path>` — Publish a file
 
 1. Read the file at the given path.
@@ -347,7 +350,9 @@ curl -s https://share.eregistrations.dev/d/{id}/raw \
 Use an invite link. The teammate does not have to find a publisher id.
 
 1. Make the invite. Only the owner can do this. Send the publisher token of the
-   owner, or the header `X-Secret: sk_...`.
+   owner, or the header `X-Secret: sk_...`. If the owner is not available, a
+   share-service admin makes the invite with the same body at
+   `POST /api/admin/documents/{id}/invites`.
 
    ```bash
    curl -s -X POST https://share.eregistrations.dev/api/documents/{id}/invites \
@@ -383,8 +388,9 @@ Use this flow when the user gives a link like
    ```
 
    If `~/.share-token` does not exist, register first (see Authentication).
-3. Tell the user the document `title` and `id`. The user can now update the
-   document in place (see the rules below).
+3. Tell the user the document `title` and its address: `project_url` if the
+   response has it, else `url`. The user can now update the document in place
+   (see the rules below).
 
 - `410`: the invite expired, was revoked, or is used up. Ask the owner for a new one.
 - `404`: no invite has this code. Check that the user copied the whole link.
@@ -603,6 +609,6 @@ curl -s -X POST https://share.eregistrations.dev/api/documents \
 - **401 on `GET /d/{id}`**: the document is password-protected and this request has not unlocked it. That is the reader's prompt, not an error in your call.
 - **404 on a document you just published**: you probably used `share_mode: "owner"`, which hides the document from everyone without a credential. Re-publish as `link` or `password` if someone else needs to read it.
 - **404 on `/{project}/{name}`**: the document's `project` is not exactly `{project}`, its ID is not `{project}-{name}`, or its mode is `owner`. Read the document with `GET /api/documents/{id}` and compare.
-- **403**: On an update-in-place, the caller is not the owner and not an editor. Use the correct `secret` or publisher token, or ask the owner to add the user as an editor (see [Editors](#editors--share-edit-rights)). An editor also gets `403` when it sends a different `share_mode` or a password.
+- **403**: On an update-in-place, the caller is not the owner and not an editor. Use the correct `secret` or publisher token, or ask the owner for an edit invite link (see [Editors](#editors--share-edit-rights)). An editor also gets `403` when it sends a different `share_mode` or a password.
 - **404**: On an update-in-place, `short_code` matches no existing document.
 - **409**: The requested slug is already in use (`URL already in use`) — choose a different slug.
