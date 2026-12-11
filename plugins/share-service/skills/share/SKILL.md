@@ -362,9 +362,9 @@ Use an invite link. The teammate does not have to find a publisher id.
    # -> 201 {"invite_id":"...","document_id":"...","url":"https://share.eregistrations.dev/invite/inv_...","expires_at":"...","max_uses":1}
    ```
 
-   - `max_uses`: the number of people who can accept. Default 1, at most 20.
+   - `max_uses`: the number of people who can accept. Default 1, 1 to 20.
      For a team, ask the user how many people.
-   - `expires_in_days`: default 7, at most 30.
+   - `expires_in_days`: default 7, 1 to 30.
 2. Give the `url` to the user. Tell the user to send it only to the teammates.
    The link is shown once. Anyone who has the link can accept it until it
    expires or is used up.
@@ -394,6 +394,8 @@ Use this flow when the user gives a link like
 
 - `410`: the invite expired, was revoked, or is used up. Ask the owner for a new one.
 - `404`: no invite has this code. Check that the user copied the whole link.
+- `403`: the owner removed the user as an editor after an earlier accept. The
+  same invite cannot add the user again. Ask the owner for a new invite.
 - `role: "owner"`: the user owns the document already. Nothing changed.
 - `new_grant: false`: the user was an editor already. Nothing changed.
 
