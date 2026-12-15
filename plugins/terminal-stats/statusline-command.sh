@@ -129,19 +129,25 @@ else                          CR=0;   CG=204; CB=204; fi
 # ━━━ Context spectrum bar ━━━
 # 20-segment gradient: teal(0,204,204)→lime→gold→tangerine→coral(255,90,90)
 # Filled = █ with per-char interpolated color · Empty = ▒ ghost
+# The fill follows PCT (share of the auto-compact window). The colors follow
+# the share of the full window: coral means the full window is used. With
+# auto-compact at 500k of 1M, a full bar ends at gold, the middle stop.
 BAR=""
 for i in $(seq 1 20); do
     p=$((i * 5))
     if [ "$p" -le "$PCT" ]; then
-        # 5-stop linear gradient (integer math, no subshells)
-        if [ "$p" -le 25 ]; then
-            t=$((p * 4)); r=$((80*t/100)); g=$((204+36*t/100)); b=$((204-74*t/100))
-        elif [ "$p" -le 50 ]; then
-            t=$(((p-25)*4)); r=$((80+175*t/100)); g=$((240-36*t/100)); b=$((130-79*t/100))
-        elif [ "$p" -le 75 ]; then
-            t=$(((p-50)*4)); r=255; g=$((204-64*t/100)); b=$((51-t/100))
+        q=$p
+        [ "$CTX_SIZE" -gt 0 ] 2>/dev/null && q=$((p * AC / CTX_SIZE))
+        [ "$q" -gt 100 ] && q=100
+        # 5-stop linear gradient on q (integer math, no subshells)
+        if [ "$q" -le 25 ]; then
+            t=$((q * 4)); r=$((80*t/100)); g=$((204+36*t/100)); b=$((204-74*t/100))
+        elif [ "$q" -le 50 ]; then
+            t=$(((q-25)*4)); r=$((80+175*t/100)); g=$((240-36*t/100)); b=$((130-79*t/100))
+        elif [ "$q" -le 75 ]; then
+            t=$(((q-50)*4)); r=255; g=$((204-64*t/100)); b=$((51-t/100))
         else
-            t=$(((p-75)*4)); r=255; g=$((140-50*t/100)); b=$((50+40*t/100))
+            t=$(((q-75)*4)); r=255; g=$((140-50*t/100)); b=$((50+40*t/100))
         fi
         BAR="${BAR}\033[38;2;${r};${g};${b}m█${RST}"
     else

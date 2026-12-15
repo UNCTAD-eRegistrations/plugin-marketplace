@@ -31,8 +31,11 @@ OPUS = "claude-opus-5-5"
 
 
 def run_ctx(tmp_path, used, pct, size=1000000, model=OPUS,
-            model_settings=None, env=None):
-    """Run the script and return the CTX line (line 2) without colors."""
+            model_settings=None, env=None, raw=False):
+    """Run the script and return the CTX line (line 2).
+
+    The colors are removed unless raw is true.
+    """
     home = tmp_path / "home"
     config = home / ".claude"
     config.mkdir(parents=True, exist_ok=True)
@@ -71,9 +74,19 @@ def run_ctx(tmp_path, used, pct, size=1000000, model=OPUS,
         check=True,
         timeout=30,
     )
-    lines = ANSI.sub("", result.stdout).splitlines()
+    lines = result.stdout.splitlines()
     assert len(lines) == 3, result.stdout
-    return lines[1]
+    return lines[1] if raw else ANSI.sub("", lines[1])
+
+
+FILLED = re.compile(r"\x1b\[38;2;(\d+);(\d+);(\d+)m█")
+# Gradient stops: gold is the middle of the scale, coral is the end.
+GOLD, CORAL = (255, 204, 51), (255, 90, 90)
+
+
+def bar_colors(line):
+    """Return the RGB color of each filled bar segment, left to right."""
+    return [tuple(int(v) for v in m) for m in FILLED.findall(line)]
 
 
 def test_setting_window_shown_when_it_matches_claude_percentage(tmp_path):
@@ -139,3 +152,33 @@ def test_settings_found_through_claude_config_dir(tmp_path):
     line = run_ctx(tmp_path, used=439000, pct=88,
                    env={"CLAUDE_CONFIG_DIR": str(config)})
     assert "88% 439k/500k auto-compact" in line
+
+
+# The bar fills toward the auto-compact window, like the percentage.
+# Its colors use the full window: coral means the full window is used.
+
+def test_full_bar_without_auto_compact_ends_at_coral(tmp_path):
+    colors = bar_colors(run_ctx(tmp_path, used=1000000, pct=100, raw=True))
+    assert len(colors) == 20
+    assert colors[-1] == CORAL
+
+
+def test_full_bar_at_half_window_auto_compact_ends_at_gold(tmp_path):
+    # Auto-compact at 500k of 1M: a full bar is half of the window,
+    # so it ends at the middle of the gradient, not at coral.
+    colors = bar_colors(run_ctx(
+        tmp_path, used=500000, pct=100, raw=True,
+        model_settings={OPUS: {"autoCompactWindow": 500000}}))
+    assert len(colors) == 20
+    assert colors[-1] == GOLD
+    assert CORAL not in colors
+
+
+def test_auto_compact_keeps_fill_length_and_lowers_colors(tmp_path):
+    # 439k of 500k fills 17 of 20 segments (88%). 439k is under half of
+    # the 1M window, so no segment goes past gold.
+    colors = bar_colors(run_ctx(
+        tmp_path, used=439000, pct=88, raw=True,
+        model_settings={OPUS: {"autoCompactWindow": 500000}}))
+    assert len(colors) == 17
+    assert all(r < 255 or g >= 204 for r, g, _ in colors), colors
