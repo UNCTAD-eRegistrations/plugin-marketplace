@@ -9,6 +9,7 @@ input=$(cat)
 # ── Extract telemetry ──
 eval $(echo "$input" | jq -r '
   @sh "MODEL=\(.model.display_name)",
+  @sh "MODEL_ID=\(.model.id // "")",
   @sh "DIR=\(.workspace.current_dir)",
   @sh "COST=\(.cost.total_cost_usd // 0)",
   @sh "PCT=\(.context_window.used_percentage // 0)",
@@ -79,6 +80,45 @@ M=$((DURATION_MS / 60000)); S=$(((DURATION_MS % 60000) / 1000))
 if [ "$M" -ge 1440 ]; then DS="$((M/1440))d$((M%1440/60))h"
 elif [ "$M" -ge 60 ]; then DS="$((M/60))h$((M%60))m"
 else DS="${M}m${S}s"; fi
+
+# ━━━ Auto-compact window ━━━
+# Claude Code computes used_percentage as round(used * 100 / auto-compact
+# window), but context_window_size is the full model window, and the JSON does
+# not name the auto-compact window. Candidates, first match wins:
+#   CLAUDE_CODE_AUTO_COMPACT_WINDOW → modelSettings[<model id>].autoCompactWindow
+#   in settings.json → the full window.
+# A candidate is accepted only when it reproduces used_percentage (±1 point),
+# so a stale setting or an override that this script does not know cannot
+# relabel the tokens. When no candidate fits, derive the window from
+# used / percentage, round it to 10k, and mark it "~".
+_SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+AC_SET=""
+[ -n "$MODEL_ID" ] && [ -f "$_SETTINGS" ] && \
+    AC_SET=$(jq -r --arg m "$MODEL_ID" \
+        '.modelSettings[$m].autoCompactWindow // empty | numbers | floor' "$_SETTINGS" 2>/dev/null)
+_fits() {
+    local c=$1 d
+    [ "$c" -gt 0 ] 2>/dev/null || return 1
+    d=$((USED * 100 - PCT * c)); [ "$d" -lt 0 ] && d=$((-d))
+    [ "$d" -le "$c" ]
+}
+AC=""; AC_APPROX=""
+for c in "$CLAUDE_CODE_AUTO_COMPACT_WINDOW" "$AC_SET" "$CTX_SIZE"; do
+    if [ "$USED" -gt 0 ] && [ "$PCT" -gt 0 ]; then
+        _fits "$c" && { AC=$c; break; }
+    else
+        # Nothing to check against yet: trust the first configured value.
+        [ "$c" -gt 0 ] 2>/dev/null && { AC=$c; break; }
+    fi
+done
+if [ -z "$AC" ]; then
+    if [ "$PCT" -gt 0 ] 2>/dev/null; then
+        AC=$(( (USED * 100 / PCT + 5000) / 10000 * 10000 )); AC_APPROX="~"
+    else
+        AC=$CTX_SIZE
+    fi
+fi
+AS=$(tf "$AC")
 
 # Context health → color (used for CTX pill + percentage)
 if   [ "$PCT" -ge 90 ]; then CR=255; CG=90;  CB=90
@@ -220,7 +260,13 @@ fi
 
 # ── Panel CTX: context gauge + cache rate + idle timer ──
 PC=$(fg $CR $CG $CB)
-L2="${CTX_P} ${BAR} ${PC}${BD}${PCT}%${RST} ${DM}${US}/${SS}${RST}"
+# Tokens are shown against the same window as the percentage. When
+# auto-compact fires before the full window, the full window follows.
+if [ "$AC" -lt "$CTX_SIZE" ] 2>/dev/null; then
+    L2="${CTX_P} ${BAR} ${PC}${BD}${PCT}%${RST} ${DM}${US}/${AC_APPROX}${AS}${RST} ${GHOST}auto-compact ░ window ${RST}${DM}${SS}${RST}"
+else
+    L2="${CTX_P} ${BAR} ${PC}${BD}${PCT}%${RST} ${DM}${US}/${SS}${RST}"
+fi
 [ "$TC" -gt 0 ] 2>/dev/null && L2="${L2} ${GHOST}░${RST} ${GHOST}cache ${RST}${TEAL}⛃${CH}%${RST}"
 [ -n "$IDLE_STR" ] && L2="${L2} ${GHOST}░${RST} ${GHOST}idle ${RST}${IDLE_COLOR}◷ ${IDLE_STR}${RST}"
 [ -n "$LAST_STR" ] && L2="${L2} ${GHOST}· last msg ${RST}${ICE}${LAST_STR}${RST}"

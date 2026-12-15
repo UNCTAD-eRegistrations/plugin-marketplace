@@ -17,12 +17,14 @@ on:
     paths:
       - "plugins/**/*.py"
       - "plugins/**/*.json"
+      - "plugins/**/*.sh"
       - "plugins/**/tests/**"
       - ".github/workflows/test-plugin-scripts.yml"
   pull_request:
     paths:
       - "plugins/**/*.py"
       - "plugins/**/*.json"
+      - "plugins/**/*.sh"
       - "plugins/**/tests/**"
       - ".github/workflows/test-plugin-scripts.yml"
 
@@ -51,6 +53,14 @@ jobs:
       - name: Install pytest (bundled scripts are stdlib-only)
         run: python -m pip install --upgrade pytest
 
+      # The terminal-stats suite runs statusline-command.sh, which needs jq
+      # and bc. Under CI the suite fails, not skips, when they are missing.
+      - name: Make sure jq and bc are present (terminal-stats suite)
+        run: |
+          command -v jq >/dev/null && command -v bc >/dev/null || {
+            sudo apt-get update -qq && sudo apt-get install -y -qq jq bc
+          }
+
       # Only the tested skills get exercised by pytest below, but EVERY
       # bundled .py is something an operator may be told to run with plain
       # `python3`. Compiling the whole tree on the oldest supported
@@ -71,6 +81,7 @@ jobs:
             "plugins/bpa-mcp/skills/columns-normalization-migration/tests"
             "plugins/eregulations/skills/ereg-router/tests"
             "plugins/eregulations/skills/merged-eregulations-translations-into-langadmin/tests"
+            "plugins/terminal-stats/tests"
           )
           for suite in "${REQUIRED_SUITES[@]}"; do
             if [ ! -d "$suite" ]; then
