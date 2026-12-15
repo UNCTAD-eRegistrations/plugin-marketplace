@@ -121,10 +121,15 @@ fi
 AS=$(tf "$AC")
 
 # Context health → color (used for CTX pill + percentage)
-if   [ "$PCT" -ge 90 ]; then CR=255; CG=90;  CB=90
-elif [ "$PCT" -ge 70 ]; then CR=255; CG=153; CB=0
-elif [ "$PCT" -ge 50 ]; then CR=255; CG=204; CB=51
-else                          CR=0;   CG=204; CB=204; fi
+# The color uses the share of the full window (WPCT), the same scale as the
+# bar colors. The percentage text still shows PCT. Without auto-compact,
+# WPCT equals PCT.
+WPCT=$PCT
+[ "$CTX_SIZE" -gt 0 ] 2>/dev/null && WPCT=$((PCT * AC / CTX_SIZE))
+if   [ "$WPCT" -ge 90 ]; then CR=255; CG=90;  CB=90
+elif [ "$WPCT" -ge 70 ]; then CR=255; CG=153; CB=0
+elif [ "$WPCT" -ge 50 ]; then CR=255; CG=204; CB=51
+else                           CR=0;   CG=204; CB=204; fi
 
 # ━━━ Context spectrum bar ━━━
 # 20-segment gradient: teal(0,204,204)→lime→gold→tangerine→coral(255,90,90)

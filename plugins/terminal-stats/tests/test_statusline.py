@@ -182,3 +182,39 @@ def test_auto_compact_keeps_fill_length_and_lowers_colors(tmp_path):
         model_settings={OPUS: {"autoCompactWindow": 500000}}))
     assert len(colors) == 17
     assert all(r < 255 or g >= 204 for r, g, _ in colors), colors
+
+
+# The CTX pill and the percentage text use the same full-window scale as the
+# bar colors: teal < 50% of the window, gold >= 50%, amber >= 70%, coral >= 90%.
+PILL = re.compile(r"\x1b\[48;2;(\d+);(\d+);(\d+)m\x1b\[38;2;12;12;18m\x1b\[1m CTX ")
+PCT_TEXT = re.compile(r"\x1b\[38;2;(\d+);(\d+);(\d+)m\x1b\[1m\d+%")
+TEAL_TEXT, AMBER_TEXT = (0, 204, 204), (255, 153, 0)
+
+
+def text_colors(line):
+    """Return the CTX pill color and the percentage text color."""
+    pill, pct = PILL.search(line), PCT_TEXT.search(line)
+    assert pill and pct, line
+    return (tuple(int(v) for v in pill.groups()),
+            tuple(int(v) for v in pct.groups()))
+
+
+def test_text_color_uses_full_window_share(tmp_path):
+    # The case from the screenshot: 90% of a 500k auto-compact window is
+    # 45% of the 1M window, so the text is teal, not coral.
+    line = run_ctx(tmp_path, used=451000, pct=90, raw=True,
+                   model_settings={OPUS: {"autoCompactWindow": 500000}})
+    assert text_colors(line) == (TEAL_TEXT, TEAL_TEXT)
+
+
+def test_text_color_at_half_window_auto_compact_is_gold(tmp_path):
+    line = run_ctx(tmp_path, used=500000, pct=100, raw=True,
+                   model_settings={OPUS: {"autoCompactWindow": 500000}})
+    assert text_colors(line) == (GOLD, GOLD)
+
+
+def test_text_color_without_auto_compact_is_unchanged(tmp_path):
+    line = run_ctx(tmp_path, used=900000, pct=90, raw=True)
+    assert text_colors(line) == (CORAL, CORAL)
+    line = run_ctx(tmp_path, used=700000, pct=70, raw=True)
+    assert text_colors(line) == (AMBER_TEXT, AMBER_TEXT)
